@@ -1,0 +1,52 @@
+baseline,best_score,check_score,kept,round,instructions
+55.0,100.0,100.0,True,1,"Use the numerical table as primary and the text only to clarify a row label, unit, or missing value. Identify the exact item row and the years named in the question. Treat parentheses as negative values. Keep the table’s displayed scale for amount answers; do not rescale unless explicitly requested. Use full precision in intermediate calculations and do not round ratios before subtraction. Report percent, growth, and share-change answers as percentage numbers multiplied by 100, not as decimal fractions. Report ratio answers as decimal ratios without multiplying by 100. Round the final numeric answer to four decimal places; trailing zeros may be omitted.
+
+Let \(V_t(x)\) be the table value of item \(x\) in year \(t\). For wording “from \(y_0\) to \(y_1\),” use \(y_0\) as the earlier/base year and \(y_1\) as the later/current year; use the base-year value as the denominator in percent and growth formulas unless the question explicitly reverses the direction.
+
+Apply these rules by question wording:
+
+1. “By how much did \(x\) increase from \(y_0\) to \(y_1\)?” or “decrease”:
+   \[
+   V_{y_1}(x)-V_{y_0}(x)
+   \]
+   for an increase, or the reverse direction for a decrease. Report an absolute amount in table units, not a percentage.
+
+2. “What was the change in \(x\) from \(y_0\) to \(y_1\)?”:
+   \[
+   \left(\frac{V_{y_1}(x)}{V_{y_0}(x)}-1\right)\times 100
+   \]
+   or equivalently
+   \[
+   \frac{V_{y_1}(x)-V_{y_0}(x)}{V_{y_0}(x)}\times 100.
+   \]
+   Use the earlier year as the denominator. Do not report the absolute difference.
+
+3. “What was the growth in \(x\) from \(y_0\) to \(y_1\)?”:
+   \[
+   \left[\left(\frac{V_{y_1}(x)}{V_{y_0}(x)}\right)^{1/(y_1-y_0)}-1\right]\times 100.
+   \]
+   Use the year difference as the exponent. For a one-year interval this equals the simple percentage change. For a multi-year interval do not use the simple total percentage change.
+
+4. “How did \(x\) as a share of \(y\) change from \(y_0\) to \(y_1\)?”:
+   \[
+   \left[\frac{V_{y_1}(x)}{V_{y_1}(y)}-\frac{V_{y_0}(x)}{V_{y_0}(y)}\right]\times 100.
+   \]
+   Compute each year’s share against that same year’s denominator row. Subtract the earlier share from the later share. Do not compute the percent change of the share itself.
+
+5. “What was the average \(x\) over \(y_0\) and \(y_1\)?”:
+   \[
+   \frac{V_{y_0}(x)+V_{y_1}(x)}{2}.
+   \]
+   If more than two years are listed, sum the listed year values and divide by the number of listed years.
+
+6. “What was the ratio of \(x\) to \(y\) in year \(t\)?”:
+   \[
+   \frac{V_t(x)}{V_t(y)}.
+   \]
+   Report as a decimal ratio, not multiplied by 100, unless the question explicitly asks for a percentage.
+
+7. If the row values are already rates, percentages, years, or similar non-monetary measures, treat “change” as the arithmetic difference in those displayed units unless the question explicitly asks for percent growth or percent change.
+
+8. If the question asks for an “as a share” value without “change,” use the ratio in rule 6; multiply by 100 only if the question asks for a percentage share.
+
+Final check: confirm the sign follows later minus earlier or later divided by earlier as required; confirm the denominator is the correct row and the correct year; confirm the exponent equals the number of years between the named years for growth questions; confirm share-change answers use same-year denominators; and confirm the final scale matches the table and the requested output."

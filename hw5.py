@@ -55,50 +55,101 @@ INITIAL_INSTRUCTIONS = (
 
 # The reply format is added after the instructions on every call.
 ANSWER_FORMAT = """
-Reply with JSON only: {"answer": <a number>}
-Give amounts in the units of the table (no $ or commas) and percentages as a
-number (12.5 means 12.5%). Do not round to fewer than 4 decimals."""
+Read the row labels, year headers, signs and table units before computing.
+Return JSON only: {"formula": "<numeric arithmetic expression>", "answer": <number>}.
+Substitute the actual values into the expression. Use +, -, *, /, **, abs and
+parentheses. Preserve precision throughout. Use table units for amounts and
+12.5 for 12.5%. Follow the desk instructions for the requested quantity."""
 
 
 def answer(llm: Any, instructions: str, item: dict) -> float | None:
-    """Answer ONE question with the given instructions; return a number.
+    """Answer one question: one call, then the provided calculator.
 
-    ``item`` has "id", "report" (the table and the text) and "question".
-    This simple version makes one call. You may change it, e.g. ask for a
-    formula and compute it with calc(formula), the provided calculator.
+    The model returns the expression it used, so calc() evaluates the numbers
+    at full precision instead of trusting the model's arithmetic. The numeric
+    field is only a fallback for a reply whose expression does not parse.
     """
     reply = ask(llm, instructions + "\n" + ANSWER_FORMAT,
                 item["report"] + "\n\nQUESTION: " + item["question"])
-    return to_float(parse_json(reply).get("answer"))
+    data = parse_json(reply)
+    value = calc(data.get("formula", ""))
+    return to_float(data.get("answer")) if value is None else value
+
+
+def examples(rows: list[dict], round_no: int) -> list[str]:
+    """The evidence one round shows the optimizer.
+
+    Rows are grouped by question wording, so the optimizer sees a few mistakes
+    of each kind instead of ten of the same kind, and one correct answer per
+    kind so it knows which rules already work. The sample is seeded with the
+    round number: reproducible, but a different slice in every round.
+    """
+    groups = {}
+    for row in rows:
+        words = row["question"].lower().split()
+        kind = " ".join(words[:4]) if words[:2] == ["what", "was"] else words[0]
+        groups.setdefault(kind, []).append(row)
+    rng = random.Random(round_no)
+    selected = []
+    for group in groups.values():
+        wrong = [r for r in group if not r["correct"]]
+        right = [r for r in group if r["correct"]]
+        selected.extend(rng.sample(wrong, min(3, len(wrong))))
+        if right:
+            selected.append(rng.choice(right))
+    return [mistake_text(row) for row in selected]
 
 
 def improve(llm: Any, llm_creative: Any, learn: list[dict], check: list[dict],
             max_rounds: int = MAX_ROUNDS) -> tuple[str, list[dict]]:
-    """Your self-improving loop. Return (best instructions, history).
+    """Hill-climb the analyst's instructions against the desk's own answers.
 
-    ``learn`` and ``check`` are lists of answered questions: each item has
-    "id", "report", "question" and "answer" (the desk's correct number).
-
-    Useful helpers (provided below):
-        score(llm, instructions, items)  -> (accuracy %, rows), one row per
-            question: "id", "question", "report", "model_answer",
-            "correct_answer", "correct" (1 or 0)
-        mistake_text(row)  -> one wrong row as text for the optimizer
-        ask(llm, system, user)  -> the model's reply as text
-
-    Suggested steps (Tutorial 11, Part 3):
-        1. score INITIAL_INSTRUCTIONS on learn and on check
-        2. show some mistakes to llm_creative (your optimizer prompt) and
-           ask for better instructions
-        3. score the new instructions on check; keep them only if better
-        4. repeat up to max_rounds times
-
-    history: one dictionary per round, e.g.
-        {"round": 1, "check_score": 71.0, "kept": True, "instructions": "..."}
+    One round: score the incumbent on learn to find its mistakes, show the
+    optimizer a balanced sample of them, and pay for one full score of the new
+    candidate on check. The candidate is kept only if it beats the incumbent
+    there; a rejection keeps the incumbent and only changes the sample. Two
+    consecutive rejections, perfect check accuracy, no learning mistakes, or
+    18 minutes end the loop. Worst case is about 1,005 model calls, below the
+    1,500 the runner allows.
     """
-    ### YOUR CODE HERE
-    history: list[dict] = []
-    return INITIAL_INSTRUCTIONS, history
+    best = INITIAL_INSTRUCTIONS
+    best_score, _ = score(llm, best, check)      # the baseline: 100 calls
+    history = []
+    learn_rows = None                            # cached incumbent predictions
+    misses = 0
+    baseline = best_score
+    started = time.monotonic()
+    for n in range(1, max_rounds + 1):
+        if best_score == 100 or time.monotonic() - started > 18 * 60:
+            break
+        if learn_rows is None:
+            _, learn_rows = score(llm, best, learn)      # 80 calls
+        if all(r["correct"] for r in learn_rows):
+            break
+        evidence = "\n\n".join(examples(learn_rows, n))
+        # One optimizer call; it must return the whole prompt, not a patch.
+        proposal = ask(llm_creative,
+            "Write concise standalone analyst instructions. For each recurring question "
+            "wording infer a formula by substituting table values and checking the desk "
+            "number. Cross-check sign, denominator, time interval and scale. Correct "
+            "examples constrain revisions. Keep supported rules and full precision. "
+            "Use symbolic formulas, never company names, examples or IDs. Output only "
+            "the complete revised instructions.",
+            f"Current instructions:\n{best}\n\nAnswered learning examples:\n{evidence}").strip()
+        evaluated = bool(proposal and proposal != best)
+        candidate_score = score(llm, proposal, check)[0] if evaluated else None
+        kept = evaluated and candidate_score > best_score
+        if kept:
+            best, best_score = proposal, candidate_score
+            learn_rows = None        # the next round must re-measure on learn
+            misses = 0
+        else:
+            misses += 1
+        history.append(dict(round=n, baseline=baseline, check_score=candidate_score,
+                            best_score=best_score, kept=kept, instructions=proposal))
+        if misses == 2:
+            break
+    return best, history
 
 
 # Everything below is provided. No edits are needed.
